@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include "dump.h"
 #include "filetype.h"
+#include "bytes.h"
+
 int main(int argc, char *argv[])
 {
     // if argc is not 2, usage and return 1.
@@ -65,6 +67,15 @@ int main(int argc, char *argv[])
     const char *filetype = identify_type(data, filesize);
     printf("Type of the file: %s\n", filetype);
     dump_hex(data, filesize);
+
+    if (filesize >= 64) {
+        uint16_t value16 = read_uint16(data, 0x3C);
+        printf("16-bit value at offset 0x3C: %u\n", value16);
+        uint32_t value32 = read_uint32(data, 0x3C);
+        printf("32-bit value at offset 0x3C: %u\n", value32);
+    } else {
+        printf("File is too small to read values at offset 0x3C.\n");
+    }
     free(data);
     return 0;
 }
