@@ -3,6 +3,7 @@
 #include "dump.h"
 #include "filetype.h"
 #include "bytes.h"
+#include "pe.h"
 
 int main(int argc, char *argv[])
 {
@@ -66,6 +67,7 @@ int main(int argc, char *argv[])
 
     const char *filetype = identify_type(data, filesize);
     printf("Type of the file: %s\n", filetype);
+    
     dump_hex(data, filesize);
 
     if (filesize >= 64) {
@@ -76,6 +78,14 @@ int main(int argc, char *argv[])
     } else {
         printf("File is too small to read values at offset 0x3C.\n");
     }
+    
+    long pe_header_offset = find_pe_header_offset(data, filesize);
+    if (pe_header_offset != -1) {
+        printf("PE header found at offset: 0x%lX\n", pe_header_offset);
+    } else {
+        printf("PE header not found.\n");
+    }
+    
     free(data);
     return 0;
 }

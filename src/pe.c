@@ -1,0 +1,27 @@
+#include <stdio.h>
+#include "bytes.h"
+
+long find_pe_header_offset(const unsigned char *data, long filesize) {
+    if (filesize < 64) {
+        return -1;
+    }
+
+    if (data[0] == 'M' && data[1] == 'Z') {
+
+        long pe_header_offset = read_uint32(data, 0x3C);
+
+        if (pe_header_offset + 4 > filesize) {
+            return -1;
+        }
+
+        if (data[pe_header_offset] == 'P' && 
+            data[pe_header_offset + 1] == 'E' && 
+            data[pe_header_offset + 2] == 0 && 
+            data[pe_header_offset + 3] == 0) {
+            return pe_header_offset;
+        }
+    }
+
+    return -1;
+
+}
