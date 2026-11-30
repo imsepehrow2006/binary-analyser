@@ -6,7 +6,6 @@ uint16_t read_uint16(const unsigned char *data, long offset) {
         
 }
 
-
 uint32_t read_uint32(const unsigned char *data, long offset) {
     return (uint32_t)data[offset] |
             ((uint32_t)data[offset + 1] << 8) |

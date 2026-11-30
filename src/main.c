@@ -82,6 +82,7 @@ int main(int argc, char *argv[])
     long pe_header_offset = find_pe_header_offset(data, filesize);
     if (pe_header_offset != -1) {
         printf("PE header found at offset: 0x%lX\n", pe_header_offset);
+        print_pe_header(data, filesize, pe_header_offset);
     } else {
         printf("PE header not found.\n");
     }

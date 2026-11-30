@@ -25,3 +25,18 @@ long find_pe_header_offset(const unsigned char *data, long filesize) {
     return -1;
 
 }
+
+void print_pe_header(const unsigned char *data, long filesize, long pe_offset) {
+    if (pe_offset > filesize || filesize - pe_offset < 24) {
+        return;
+    }
+
+    uint16_t machine = read_uint16(data, pe_offset + 4);
+    uint16_t NumberOfSections = read_uint16(data, pe_offset + 6);
+    uint32_t TimeDateStamp = read_uint32(data, pe_offset + 8);
+
+    printf("Machin as hex: %X\n", machine);
+    printf("Number of sections: %u\n", NumberOfSections);
+    printf("Timestamp: %u\n", TimeDateStamp);
+
+}
