@@ -2,3 +2,4 @@
 *.o
 samples/*
 !samples/hello.txt
+!samples/leaf.png

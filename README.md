@@ -1,8 +1,9 @@
 # binary-analyser
 
 A small tool written in C. Point it at any file and it works out what the file
-actually is from its first few bytes, then prints the first 256 bytes as hex with the
-ASCII next to it, the same way `xxd` or PowerShell's `Format-Hex` does.
+actually is from its first few bytes, prints the first 256 bytes as hex with the ASCII
+next to it, and — if it's a Windows executable — reads its header and tells you what
+CPU it was built for and when it was compiled. All without running it.
 
 ```text
 Filename: .\samples\leaf.png
@@ -14,20 +15,11 @@ Type of the file: PNG (A PNG image file)
 00000030: BB B1 49 44 41 54 78 DA EC DD FB 4F 15 74 18 C7  |..IDATx....O.t..|
 00000040: F1 E7 1C 0E 47 D0 D6 CC 92 B4 D6 0F A5 A5 56 33  |....G.........V3|
 00000050: B7 80 40 E0 D0 81 BC 40 DC 1B D0 C5 46 14 2D 53  |..@....@....F.-S|
-00000060: C1 B8 C5 65 5C CF 81 23 47 40 24 8D BB 30 65 8C  |...e\..#G@$..0e.|
-00000070: 90 A5 AD E5 5A 73 FD C0 A2 60 29 16 99 6D E8 16  |....Zs...`)..m..|
-00000080: 65 D6 6A 0C 51 A6 E3 40 70 1E 7F 61 8E BF E1 F0  |e.j.Q..@p..a....|
-00000090: 7E 6D DF 5F BF FF C0 E7 F9 3C 8F 00 00 00 CF A4  |~m._.....<......|
-000000A0: AA 46 55 35 CD 4C 5C 78 F9 F7 EF 1B 2C 17 CF DB  |.FU5.L\x....,...|
-000000B0: 43 67 26 46 23 75 F6 C6 36 55 35 A9 AA 51 44 44  |Cg&F#u..6U5..QDD|
-000000C0: 55 0D 02 00 00 00 00 00 00 00 00 00 2C 07 AA 6A  |U...........,..j|
-000000D0: 58 12 A6 99 55 35 F4 8F DF 06 A2 BE 38 E5 78 49  |X...U5......8.xI|
-000000E0: 16 DD FC E9 9A EF 5F 63 97 AC 3A E7 8A 56 D5 2D  |......_c..:..V.-|
-000000F0: 04 6A 00 00 00 00 00 00 00 00 00 58 96 54 E7 C2  |.j.........X.T..|
 ```
 
-It loads the whole file into memory first and prints from there, rather than reading
-a byte at a time.
+It loads the whole file into memory first and works from there, rather than reading a
+byte at a time. That costs a little memory but means any part of the file can be
+reached instantly, which is what the header parsing needs.
 
 ## It goes by the bytes, not the extension
 
@@ -40,6 +32,44 @@ So far it knows Windows executables (MZ), Linux executables (ELF), PNG, JPEG, PD
 zip archives, which covers .docx, .jar and .apk too since those are all zips
 underneath.
 
+## Reading a Windows executable
+
+Point it at an .exe and it goes further:
+
+```text
+Filename: C:\Windows\Sysnative\notepad.exe
+Size of the file: 360448 bytes
+Type of the file: MZ (A Windows executable file)
+000000F0: 00 00 00 00 00 00 00 00 50 45 00 00 64 86 08 00  |........PE..d...|
+PE header found at offset: 0xF8
+Machine: x64
+Sections: 8
+Compiled: 2018-09-16 05:58:28 UTC
+```
+
+Getting there is a small treasure hunt. Every Windows .exe still begins with a tiny
+MS-DOS program from 1983 — the one that prints "This program cannot be run in DOS
+mode" — and the real header sits somewhere after it. Byte 60 of the file holds a
+number saying where. You read that number, go to that position, and check for the
+signature `PE\0\0` to confirm you landed somewhere real.
+
+That number comes out of the file, so it can't be trusted. A corrupt or deliberately
+malformed file can claim its header sits anywhere at all, so the offset is checked
+against the file size before anything reads from it.
+
+### One thing worth knowing
+
+Building this turned up something I didn't expect. Running it on
+`C:\Windows\System32\notepad.exe` reports a 32-bit file compiled in 2089; running it
+on `C:\Windows\Sysnative\notepad.exe` reports a 64-bit file compiled in 2018.
+
+Two different files. Windows silently redirects 32-bit programs away from `System32`
+to `SysWOW64`, so a 32-bit tool asking for a system binary doesn't get the one it
+asked for. `Sysnative` is the way round it.
+
+The 2089 date isn't a bug either — recent Microsoft binaries put a build hash in the
+timestamp field instead of a real date, so their builds come out identical every time.
+
 ## Build
 
 Needs gcc. On Windows:
@@ -51,7 +81,7 @@ Needs gcc. On Windows:
 Or directly:
 
 ```powershell
-gcc -std=c11 -Wall -Wextra -Wpedantic -g src\main.c src\dump.c -o analyse.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -g src\main.c src\dump.c src\filetype.c src\bytes.c src\pe.c -o analyse.exe
 ```
 
 ## Usage
@@ -60,14 +90,31 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -g src\main.c src\dump.c -o analyse.exe
 .\analyse.exe samples\leaf.png
 ```
 
-Any path works, not just files in `samples`. Try it on something from System32 and
-watch it come back as MZ. To save the output instead of filling your terminal:
+Any path works, not just files in `samples`. To save the output instead of filling
+your terminal:
 
 ```powershell
 .\analyse.exe samples\leaf.png > output.txt
 ```
 
 With no filename it prints usage and exits.
+
+## How it's put together
+
+- `main.c` — reads the arguments, loads the file into memory, calls the rest
+- `filetype.c` — compares the first bytes against known signatures
+- `bytes.c` — reads 2- and 4-byte little-endian numbers out of the buffer
+- `pe.c` — finds the PE header and reads its fields
+- `dump.c` — prints the hex and ASCII columns
+
+## Roadmap
+
+- [x] v0 — hex + ASCII dump
+- [x] v1 — file type from magic bytes
+- [x] v2 — Windows executable header: CPU, section count, compile date
+- [ ] v3 — list the sections and measure how random each one is
+- [ ] v4 — list the libraries the file depends on
+- [ ] v5 — JSON output
 
 ## Why I built it
 
