@@ -72,6 +72,7 @@ int main(int argc, char *argv[])
     {
         printf("PE header found at offset: 0x%lX\n", pe_header_offset);
         print_pe_header(data, filesize, pe_header_offset);
+        print_sections(data, filesize, pe_header_offset);
     }
     else
     {
