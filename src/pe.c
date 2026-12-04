@@ -81,12 +81,12 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
     uint16_t SizeOfOptionalHeader = read_uint16(data, pe_offset + 20);
     uint16_t NumberOfSections = read_uint16(data, pe_offset + 6);
     long table_start = pe_offset + 4 + 20 + SizeOfOptionalHeader;
-    if (table_start + (NumberOfSections * 40) > filesize) 
+    if (table_start + (NumberOfSections * 40) > filesize)
     {
         printf("Table won't fit\n");
         return;
     }
-    for (int i = 0; i < NumberOfSections; i++) 
+    for (int i = 0; i < NumberOfSections; i++)
     {
         long entry = table_start + (i * 40);
         printf("Name at entry: %.8s\n", data + entry);

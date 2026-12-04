@@ -3,6 +3,7 @@
 #include "dump.h"
 #include "filetype.h"
 #include "pe.h"
+#include "entropy.h"
 
 int main(int argc, char *argv[])
 {
@@ -78,6 +79,8 @@ int main(int argc, char *argv[])
     {
         printf("PE header not found.\n");
     }
+
+    printf("Entropy: %.2f\n", calc_entropy(data, filesize));
 
     free(data);
     return 0;
