@@ -1,7 +1,6 @@
 #include <math.h>
 #include "entropy.h"
 
-
 /*
 How unpredictable the bytes are from 0 to 8
 text scores 4-5, compiled code 6ish compressed or encrypted 7.9+
