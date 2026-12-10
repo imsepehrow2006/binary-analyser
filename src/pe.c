@@ -2,6 +2,7 @@
 #include <time.h>
 #include "bytes.h"
 #include "pe.h"
+#include "entropy.h"
 
 long find_pe_header_offset(const unsigned char *data, long filesize)
 {
@@ -80,7 +81,10 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
 {
     uint16_t SizeOfOptionalHeader = read_uint16(data, pe_offset + 20);
     uint16_t NumberOfSections = read_uint16(data, pe_offset + 6);
+    // the optional header's  size varies between 32 and 64 bit, so you have to
+    // read it rather than skipping a fixed distance
     long table_start = pe_offset + 4 + 20 + SizeOfOptionalHeader;
+    // NumberOfSections came out of the file too - a bad one could claim 60,000
     if (table_start + (NumberOfSections * 40) > filesize)
     {
         printf("Table won't fit\n");
@@ -88,7 +92,29 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
     }
     for (int i = 0; i < NumberOfSections; i++)
     {
+        // every section header is exactly 40 bytes 
         long entry = table_start + (i * 40);
-        printf("Name at entry: %.8s\n", data + entry);
+        uint32_t size_of_raw = read_uint32(data, entry + 16);
+        uint32_t pointer_of_raw = read_uint32(data, entry + 20);
+        if (size_of_raw == 0)
+        {
+            printf("Name at entry: %.8s Size: %u Entropy: - \n", data + entry, size_of_raw);
+            continue;
+        }
+        // same again: these two numbers are the file's claim about where its own bytes are
+        if (pointer_of_raw > (uint32_t)filesize)
+        {
+            printf("Name at entry: %.8s Size: %u Entropy: Invalid\n", data + entry, size_of_raw);
+            continue;
+        }
+
+        if (size_of_raw > (uint32_t) filesize - pointer_of_raw)
+        {
+            printf("Name at entry: %.8s Size: %u Entropy: Invalid\n", data + entry, size_of_raw);
+            continue;
+        }
+
+        double e = calc_entropy(data + pointer_of_raw, size_of_raw);
+        printf("Name at entry: %.8s Size: %u Entropy: %.2f\n", data + entry, size_of_raw ,e);
     }
 }
