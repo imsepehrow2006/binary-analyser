@@ -3,3 +3,4 @@
 samples/*
 !samples/hello.txt
 !samples/leaf.png
+!.vscode/settings.json
