@@ -79,6 +79,10 @@ void print_pe_header(const unsigned char *data, long filesize, long pe_offset)
 
 void print_sections(const unsigned char *data, long filesize, long pe_offset)
 {
+    if (pe_offset > filesize || filesize - pe_offset < 24)
+    {
+        return;
+    }
     uint16_t SizeOfOptionalHeader = read_uint16(data, pe_offset + 20);
     uint16_t NumberOfSections = read_uint16(data, pe_offset + 6);
     // the optional header's  size varies between 32 and 64 bit, so you have to
@@ -92,7 +96,7 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
     }
     for (int i = 0; i < NumberOfSections; i++)
     {
-        // every section header is exactly 40 bytes 
+        // every section header is exactly 40 bytes
         long entry = table_start + (i * 40);
         uint32_t size_of_raw = read_uint32(data, entry + 16);
         uint32_t pointer_of_raw = read_uint32(data, entry + 20);
@@ -108,13 +112,60 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
             continue;
         }
 
-        if (size_of_raw > (uint32_t) filesize - pointer_of_raw)
+        if (size_of_raw > (uint32_t)filesize - pointer_of_raw)
         {
             printf("Name at entry: %.8s Size: %u Entropy: Invalid\n", data + entry, size_of_raw);
             continue;
         }
 
         double e = calc_entropy(data + pointer_of_raw, size_of_raw);
-        printf("Name at entry: %.8s Size: %u Entropy: %.2f\n", data + entry, size_of_raw ,e);
+        printf("Name at entry: %.8s Size: %u Entropy: %.2f\n", data + entry, size_of_raw, e);
     }
+}
+
+long long find_import_table(const unsigned char *data, long filesize, long pe_offset)
+{
+    if (pe_offset > filesize || filesize - pe_offset < 26)
+    {
+        return -1;
+    }
+    uint16_t magic = read_uint16(data, pe_offset + 24);
+    long dir_start;
+    if (magic == 0x10B)
+    {
+        dir_start = pe_offset + 24 + 96;
+    }
+    else if (magic == 0x20B)
+    {
+        dir_start = pe_offset + 24 + 112;
+    }
+    else
+    {
+        return -1;
+    }
+
+    long import_entry = dir_start + (1 * 8);
+
+    if (import_entry > (filesize - 8)) 
+    {
+        return -1;
+    }
+    uint32_t NumberOfRvaAndSizes = read_uint32 (data, dir_start - 4);
+    uint32_t rva = read_uint32(data, import_entry);
+    uint32_t size = read_uint32(data, import_entry + 4);
+
+    if (NumberOfRvaAndSizes < 2)
+    {
+        return -1;
+    }
+
+    if (rva == 0)
+    {
+        printf("The exe imports nothing\n");
+        return -1;
+    }
+
+    printf("Import table RVA: 0x%08X size: %u bytes\n", rva, size);
+
+    return rva;
 }
