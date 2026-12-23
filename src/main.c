@@ -74,6 +74,19 @@ int main(int argc, char *argv[])
         print_pe_header(data, filesize, pe_header_offset);
         print_sections(data, filesize, pe_header_offset);
         long long import_rva = find_import_table(data, filesize, pe_header_offset);
+
+        if (import_rva != -1)
+        {
+            long long import_offset = rva_to_offset(data, filesize, pe_header_offset, (uint32_t)import_rva);
+            if (import_offset != -1)
+            {
+                printf("Import table file offset: 0x%llX\n", import_offset);
+            }
+            else
+            {
+                printf("Import table is not inside any section\n");
+            }
+        }
     }
     else
     {

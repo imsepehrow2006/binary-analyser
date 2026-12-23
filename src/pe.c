@@ -146,11 +146,11 @@ long long find_import_table(const unsigned char *data, long filesize, long pe_of
 
     long import_entry = dir_start + (1 * 8);
 
-    if (import_entry > (filesize - 8)) 
+    if (import_entry > (filesize - 8))
     {
         return -1;
     }
-    uint32_t NumberOfRvaAndSizes = read_uint32 (data, dir_start - 4);
+    uint32_t NumberOfRvaAndSizes = read_uint32(data, dir_start - 4);
     uint32_t rva = read_uint32(data, import_entry);
     uint32_t size = read_uint32(data, import_entry + 4);
 
@@ -168,4 +168,49 @@ long long find_import_table(const unsigned char *data, long filesize, long pe_of
     printf("Import table RVA: 0x%08X size: %u bytes\n", rva, size);
 
     return rva;
+}
+
+long long rva_to_offset(const unsigned char *data, long filesize, long pe_offset, uint32_t rva)
+{
+    if (pe_offset > filesize || filesize - pe_offset < 24)
+    {
+        return -1;
+    }
+
+    uint16_t SizeOfOptionalHeader = read_uint16(data, pe_offset + 20);
+    uint16_t NumberOfSections = read_uint16(data, pe_offset + 6);
+
+    long table_start = pe_offset + 4 + 20 + SizeOfOptionalHeader;
+
+    if (table_start + (NumberOfSections * 40) > filesize)
+    {
+        return -1;
+    }
+    for (int i = 0; i < NumberOfSections; i++)
+    {
+        // every section header is exactly 40 bytes
+        long entry = table_start + (i * 40);
+        uint32_t size_of_raw = read_uint32(data, entry + 16);
+        uint32_t virtual_address = read_uint32(data, entry + 12);
+        uint32_t pointer_of_raw = read_uint32(data, entry + 20);
+
+        if (rva < virtual_address)
+        {
+            continue;
+        }
+
+        if (rva - virtual_address >= size_of_raw)
+        {
+            continue;
+        }
+
+        long long offset = (long long)pointer_of_raw + (rva - virtual_address);
+
+        if (offset >= filesize)
+        {
+            return -1;
+        }
+        return offset;
+    }
+    return -1;
 }
