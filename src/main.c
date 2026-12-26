@@ -81,6 +81,7 @@ int main(int argc, char *argv[])
             if (import_offset != -1)
             {
                 printf("Import table file offset: 0x%llX\n", import_offset);
+                print_imports(data, filesize, pe_header_offset, import_offset);
             }
             else
             {

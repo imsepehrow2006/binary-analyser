@@ -1,10 +1,10 @@
 #include <stdint.h>
 #include "bytes.h"
 
-/* 
+/*
 little endian readers, in a Windows exe the first byte is the smallest
 part of the number, so 64 86 means 0x8664
-no bounds checks in here on purpose, the caller knows the file size 
+no bounds checks in here on purpose, the caller knows the file size
 */
 uint16_t read_uint16(const unsigned char *data, long offset)
 {

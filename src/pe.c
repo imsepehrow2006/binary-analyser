@@ -3,6 +3,7 @@
 #include "bytes.h"
 #include "pe.h"
 #include "entropy.h"
+#include <ctype.h>
 
 long find_pe_header_offset(const unsigned char *data, long filesize)
 {
@@ -213,4 +214,38 @@ long long rva_to_offset(const unsigned char *data, long filesize, long pe_offset
         return offset;
     }
     return -1;
+}
+
+static void print_string(const unsigned char *data, long filesize, long long offset)
+{
+    long long i = offset;
+    while (i < filesize && data[i] != 0)
+    {
+        unsigned char c = data[i];
+        printf("%c", isprint(c) ? c : '.');
+        i++;
+    }
+}
+
+void print_imports(const unsigned char *data, long filesize, long pe_offset, long long import_offset)
+{
+    for (long long entry = import_offset; entry <= filesize - 20; entry += 20)
+    {
+        uint32_t name_rva = read_uint32(data, entry + 12);
+        if (name_rva == 0)
+        {
+            break;
+        }
+
+        long long name_offset = rva_to_offset(data, filesize, pe_offset, (uint32_t)name_rva);
+
+        if (name_offset == -1)
+        {
+            printf("Invalid Name\n");
+            continue;
+        }
+        
+        print_string(data, filesize, name_offset);
+        printf("\n");
+    }
 }
