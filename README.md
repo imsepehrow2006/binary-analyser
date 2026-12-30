@@ -1,9 +1,12 @@
 # binary-analyser
 
-A small tool written in C. Point it at any file and it works out what the file
-actually is from its first few bytes, prints the first 256 bytes as hex with the ASCII
-next to it, and — if it's a Windows executable — reads its header, lists its sections
-and measures how random each one is. All without running it.
+A small command-line tool written in C. Point it at any file and it works out what the
+file actually is from its first few bytes, then prints the first 256 bytes as hex with
+the ASCII next to it.
+
+If the file is a Windows executable it goes further. It reads the header, lists the
+sections, measures how random each one is, and prints every DLL and function the program
+imports. It never runs the file.
 
 ```text
 Filename: .\samples\leaf.png
@@ -13,84 +16,108 @@ Type of the file: PNG (A PNG image file)
 00000010: 00 00 06 D5 00 00 07 80 08 06 00 00 00 B1 11 D8  |................|
 00000020: 0A 00 00 00 01 73 52 47 42 00 AE CE 1C E9 00 1C  |.....sRGB.......|
 00000030: BB B1 49 44 41 54 78 DA EC DD FB 4F 15 74 18 C7  |..IDATx....O.t..|
-00000040: F1 E7 1C 0E 47 D0 D6 CC 92 B4 D6 0F A5 A5 56 33  |....G.........V3|
-00000050: B7 80 40 E0 D0 81 BC 40 DC 1B D0 C5 46 14 2D 53  |..@....@....F.-S|
+...
 ```
 
-It loads the whole file into memory first and works from there, rather than reading a
-byte at a time. That costs a little memory but means any part of the file can be
-reached instantly, which is what the header parsing needs.
+It loads the whole file into memory first and works from there. That uses a bit more
+memory than reading a byte at a time, but the header parsing has to jump around the file
+and this makes that easy.
 
 ## It goes by the bytes, not the extension
 
-Every format leaves a fixed signature in its first few bytes. A PNG starts
-`89 50 4E 47` and says `IHDR`, as you can see above. A jpg starts `FF D8 FF`. Windows
-believes whatever the extension says, so a jpg renamed to `.png` still shows up as a
-PNG in Explorer. This doesn't — it reads what's actually there.
+Most formats start with a fixed signature. A PNG starts `89 50 4E 47`, as you can see
+above. Windows believes whatever the extension says, so a jpg renamed to `.png` still
+shows up as a PNG in Explorer. This reads what's in the file instead.
 
-So far it knows Windows executables (MZ), Linux executables (ELF), PNG, JPEG, PDF, and
-zip archives, which covers .docx, .jar and .apk too since those are all zips
-underneath.
+So far it knows Windows executables (MZ), Linux executables (ELF), PNG, PDF and zip
+archives. Zip also covers .docx, .jar and .apk, since those are all zips underneath.
 
 ## Reading a Windows executable
-
-Point it at an .exe and it goes further:
 
 ```text
 Filename: C:\Windows\Sysnative\notepad.exe
 Size of the file: 360448 bytes
 Type of the file: MZ (A Windows executable file)
+...
 000000F0: 00 00 00 00 00 00 00 00 50 45 00 00 64 86 08 00  |........PE..d...|
 PE header found at offset: 0xF8
 Machine: x64
 Sections: 8
 Compiled: 2018-09-16 05:58:28 UTC
-Name at entry: .text  Size: 159744  Entropy: 6.24
-Name at entry: fothk  Size: 4096    Entropy: 0.02
-Name at entry: .rdata Size: 45056   Entropy: 5.58
-Name at entry: .data  Size: 4096    Entropy: 1.62
-Name at entry: .pdata Size: 8192    Entropy: 3.32
-Name at entry: .didat Size: 4096    Entropy: 0.25
-Name at entry: .rsrc  Size: 126976  Entropy: 6.97
-Name at entry: .reloc Size: 4096    Entropy: 1.62
+Name at entry: .text Size: 159744 Entropy: 6.24
+Name at entry: fothk Size: 4096 Entropy: 0.02
+Name at entry: .rdata Size: 45056 Entropy: 5.58
+Name at entry: .data Size: 4096 Entropy: 1.62
+Name at entry: .pdata Size: 8192 Entropy: 3.32
+Name at entry: .didat Size: 4096 Entropy: 0.25
+Name at entry: .rsrc Size: 126976 Entropy: 6.97
+Name at entry: .reloc Size: 4096 Entropy: 1.62
 ```
 
-Getting there is a small treasure hunt. Every Windows .exe still begins with a tiny
-MS-DOS program from 1983 — the one that prints "This program cannot be run in DOS
-mode" — and the real header sits somewhere after it. Byte 60 of the file holds a
-number saying where. You read that number, go to that position, and check for the
-signature `PE\0\0` to confirm you landed somewhere real.
+Every Windows .exe still begins with a tiny MS-DOS program from 1983, the one that prints
+"This program cannot be run in DOS mode". The real header sits somewhere after it, and
+byte 60 of the file holds a number saying where. You read that number, go to that
+position, and check for the signature `PE\0\0` to make sure you landed in the right place.
 
-That number comes out of the file, so it can't be trusted. A corrupt or deliberately
-malformed file can claim its header sits anywhere at all, so the offset is checked
-against the file size before anything reads from it. Same for the section table and
-for every section's size and position — all of them are the file's own claims about
-itself, and all of them get checked.
+That number comes out of the file, so it can't be trusted. A broken or malicious file can
+claim its header is anywhere, so the offset is checked against the file size before
+anything reads from it. The section table, the section sizes and the import lists get the
+same treatment.
+
+## Imports
+
+An exe doesn't contain the code for things like `ReadFile`. It has a list of the DLLs it
+needs and the functions it wants from each one, and Windows fills in the addresses when
+the program loads. For notepad.exe that list is 50 DLLs and 315 functions:
+
+```text
+Import table RVA: 0x000309C0 size: 1020 bytes
+Import table file offset: 0x309C0
+GDI32.dll
+    SetMapMode
+    SetViewportExtEx
+    ...
+api-ms-win-core-file-l1-1-0.dll
+    DeleteFileW
+    ...
+    CreateFileW
+    ReadFile
+    ...
+api-ms-win-shcore-path-l1-1-0.dll
+    Ordinal: 170
+```
+
+You can tell a lot from it. Notepad imports `ReadFile` and `WriteFile`, `OpenClipboard`,
+and `StartDocW` for printing. It also imports `IsDebuggerPresent`, which malware uses to
+hide from people studying it, so one function on its own doesn't prove anything.
+
+Some functions are imported by number instead of by name, and those show up as `Ordinal`.
+
+The awkward part was the addresses. Everything in the import table is an RVA, which is a
+position in memory once the program has loaded, and the same bytes are often somewhere
+else in the file on disk. `rva_to_offset` finds which section an address belongs to and
+works out where that is in the file.
 
 ## Entropy
 
-The last column is Shannon entropy, on a scale of 0 to 8. It measures how
-unpredictable the bytes are.
+The number at the end of each section line is Shannon entropy, on a scale of 0 to 8. It
+measures how unpredictable the bytes are.
 
-Text scores around 4 or 5, because it only uses a handful of the 256 possible byte
-values and leans heavily on a few of them. Compiled code sits around 6. Compressed or
-encrypted data lands at 7.9 or above, because squeezing a file down means removing
-every pattern from it — what's left is statistically indistinguishable from random
-noise.
+Text scores around 4 or 5, because it only uses some of the 256 possible byte values and
+uses a few of them far more than the rest. Compiled code sits around 6. Compressed or
+encrypted data lands at about 7.9, because there are hardly any patterns left in it.
 
-You can read the whole layout of notepad.exe off those eight numbers:
+For notepad.exe:
 
-- `.text` at 6.24 is the actual machine code
-- `.rsrc` at 6.97 is the highest, because resources are icons and images that have
-  already been compressed
-- `.data` and `.reloc` at 1.62 are structured and full of zeros
-- `fothk` at 0.02 is almost entirely empty — reserved space for Windows hotpatching
-- `.didat` at 0.25 is a nearly-empty delay-load import table
+- `.text` at 6.24 is the machine code
+- `.rsrc` at 6.97 is the highest, because it holds icons and images that are already
+  compressed
+- `.data` and `.reloc` at 1.62 are mostly structured data with a lot of zeros
+- `fothk` at 0.02 is almost completely empty
 
-That's why entropy matters for inspecting an unknown binary. Packers compress the real
-code and leave a small stub to unpack it at runtime, so a packed executable has a
-section scoring 7.9 where you'd expect code at 6. Nothing in notepad.exe comes close,
-which is the correct answer — it isn't packed.
+Packers compress a program's real code and unpack it when it runs, so a packed exe tends
+to have a section near 7.9 where you'd expect code at 6. Nothing in notepad.exe is close
+to that.
 
 ## Build
 
@@ -106,7 +133,7 @@ Or directly:
 gcc -std=c11 -Wall -Wextra -Wpedantic -g src\main.c src\dump.c src\filetype.c src\bytes.c src\pe.c src\entropy.c -o analyse.exe
 ```
 
-Builds clean with no warnings.
+It builds with no warnings.
 
 ## Usage
 
@@ -114,55 +141,55 @@ Builds clean with no warnings.
 .\analyse.exe samples\leaf.png
 ```
 
-Any path works, not just files in `samples`. To save the output instead of filling
-your terminal:
+Any path works, not just files in `samples`. The import list can be long, so you can save
+the output to a file instead:
 
 ```powershell
-.\analyse.exe samples\leaf.png > output.txt
+.\analyse.exe C:\Windows\Sysnative\notepad.exe > output.txt
 ```
 
 With no filename it prints usage and exits.
 
-## One thing worth knowing
+## Two notepads
 
-Building this turned up something I didn't expect. Running it on
-`C:\Windows\System32\notepad.exe` reports a 32-bit file compiled in 2089; running it
-on `C:\Windows\Sysnative\notepad.exe` reports a 64-bit file compiled in 2018.
+Running it on `C:\Windows\System32\notepad.exe` gave me a 32-bit file, and
+`C:\Windows\Sysnative\notepad.exe` gave me a 64-bit one. I expected them to be the same
+file.
 
-Two different files. Windows silently redirects 32-bit programs away from `System32`
-to `SysWOW64`, so a 32-bit tool asking for a system binary doesn't get the one it
-asked for. `Sysnative` is the way round it. My toolchain is 32-bit, so my own tool was
-being handed the wrong file without either of us noticing.
+Windows redirects 32-bit programs from `System32` to `SysWOW64` without telling them. My
+compiler is 32-bit, so my tool was being handed a different notepad from the one I asked
+for. `Sysnative` is the way round it.
 
-The 2089 date isn't a bug either — recent Microsoft binaries put a build hash in the
-timestamp field instead of a real date, so their builds come out identical every time.
+The 32-bit one also prints `Compiled: Invalid`. Its timestamp works out as a date in 2089,
+which is too far ahead for a 32-bit program to handle. It isn't a real date anyway.
+Microsoft puts a hash of the build in that field now, so the 2018 date on the other one
+probably isn't real either.
 
-## How it's put together
+## Files
 
-- `main.c` — reads the arguments, loads the file into memory, calls the rest
-- `filetype.c` — compares the first bytes against known signatures
-- `bytes.c` — reads 2- and 4-byte little-endian numbers out of the buffer
-- `pe.c` — finds the PE header, reads its fields, walks the section table
-- `entropy.c` — Shannon entropy over a block of bytes
-- `dump.c` — prints the hex and ASCII columns
+- `main.c` reads the arguments, loads the file into memory and calls the rest
+- `filetype.c` compares the first bytes against known signatures
+- `bytes.c` reads 2-byte and 4-byte little-endian numbers
+- `pe.c` handles the PE header, the section table and the imports
+- `entropy.c` works out Shannon entropy for a block of bytes
+- `dump.c` prints the hex and ASCII columns
 
 ## Roadmap
 
-- [x] v0 — hex + ASCII dump
-- [x] v1 — file type from magic bytes
-- [x] v2 — Windows executable header: CPU, section count, compile date
-- [x] v3 — section table and entropy per section
-- [ ] v4 — list the libraries the file depends on
-- [ ] v5 — JSON output
+- [x] v0: hex and ASCII dump
+- [x] v1: file type from magic bytes
+- [x] v2: Windows executable header (CPU, section count, compile date)
+- [x] v3: section table and entropy per section
+- [x] v4: imported DLLs and functions
+- [ ] v5: JSON output
 
 ## Why I built it
 
-This is the first thing I've made in C. I started it about three months ago and tried
-to learn the language while writing it, which went badly — I knew the syntax but had
-no idea how to put it together, so I kept getting stuck. I stopped, went back and
-learned C properly from the start (Bro Code's series on YouTube, plus AI for hints
-when I got stuck), writing about twenty small programs along the way. Then I came back
-and rebuilt this from scratch.
+This is the first thing I've made in C. I started it in September and tried to learn the
+language while writing it, which went badly. I knew the syntax but had no idea how to put
+it together, so I kept getting stuck. I stopped, went back and learned C properly from the
+start (Bro Code's series on YouTube, plus AI for hints when I got stuck), writing about
+twenty small programs along the way. Then I came back and rebuilt this from scratch.
 
 ## Why C
 

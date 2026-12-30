@@ -124,6 +124,7 @@ void print_sections(const unsigned char *data, long filesize, long pe_offset)
     }
 }
 
+// because long is only 4 bytes on Windows so a huge RVA could look like -1 which means "not found"
 long long find_import_table(const unsigned char *data, long filesize, long pe_offset)
 {
     if (pe_offset > filesize || filesize - pe_offset < 26)
@@ -132,6 +133,8 @@ long long find_import_table(const unsigned char *data, long filesize, long pe_of
     }
     uint16_t magic = read_uint16(data, pe_offset + 24);
     long dir_start;
+
+    // Because some of the fields are bigger in 64-bit exes so the list starts further along
     if (magic == 0x10B)
     {
         dir_start = pe_offset + 24 + 96;
@@ -145,6 +148,7 @@ long long find_import_table(const unsigned char *data, long filesize, long pe_of
         return -1;
     }
 
+    // The imports are at entry 1 and each entry is 8 bytes.
     long import_entry = dir_start + (1 * 8);
 
     if (import_entry > (filesize - 8))
@@ -240,6 +244,8 @@ static void print_function(const unsigned char *data, long filesize, long pe_off
     {
         uint32_t value = read_uint32(data, spot);
         uint32_t top = read_uint32(data, spot + step - 4);
+
+        // If this switch is on than the function has number but no name
         if (top & 0x80000000)
         {
             printf("    Ordinal: %u\n", value & 0xFFFF);
@@ -259,6 +265,8 @@ static void print_function(const unsigned char *data, long filesize, long pe_off
         }
 
         printf("    ");
+        
+        // every function name has 2 extra bytes in front of them so it will skip them.
         print_string(data, filesize, name_offset + 2);
         printf("\n");
     }
