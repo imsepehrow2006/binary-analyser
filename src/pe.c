@@ -227,6 +227,42 @@ static void print_string(const unsigned char *data, long filesize, long long off
     }
 }
 
+static void print_function(const unsigned char *data, long filesize, long pe_offset, long long list_offset)
+{
+    uint16_t magic = read_uint16(data, pe_offset + 24);
+    int step = 4;
+    if (magic == 0x20B)
+    {
+        step = 8;
+    }
+
+    for (long long spot = list_offset; spot <= filesize - step; spot += step)
+    {
+        uint32_t value = read_uint32(data, spot);
+        uint32_t top = read_uint32(data, spot + step - 4);
+        if (top & 0x80000000)
+        {
+            printf("    Ordinal: %u\n", value & 0xFFFF);
+            continue;
+        }
+        if (value == 0 && top == 0)
+        {
+            break;
+        }
+
+        long long name_offset = rva_to_offset(data, filesize, pe_offset, (uint32_t)value);
+
+        if (name_offset == -1)
+        {
+            printf("    Invalid Name\n");
+            continue;
+        }
+
+        printf("    ");
+        print_string(data, filesize, name_offset + 2);
+        printf("\n");
+    }
+}
 void print_imports(const unsigned char *data, long filesize, long pe_offset, long long import_offset)
 {
     for (long long entry = import_offset; entry <= filesize - 20; entry += 20)
@@ -244,8 +280,23 @@ void print_imports(const unsigned char *data, long filesize, long pe_offset, lon
             printf("Invalid Name\n");
             continue;
         }
-        
+
         print_string(data, filesize, name_offset);
         printf("\n");
+        uint32_t list_rva = read_uint32(data, entry);
+
+        if (list_rva == 0)
+        {
+            list_rva = read_uint32(data, entry + 16);
+        }
+
+        long long list_offset = rva_to_offset(data, filesize, pe_offset, (uint32_t)list_rva);
+        if (list_offset == -1)
+        {
+            printf("    Invalid list\n");
+            continue;
+        }
+
+        print_function(data, filesize, pe_offset, list_offset);
     }
 }
