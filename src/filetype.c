@@ -5,8 +5,7 @@ const char *identify_type(const unsigned char *data, long size)
 {
     if (size < 4)
     {
-        printf("File is too small to show the type.\n");
-        return "Unknown";
+        return "Unknown (file too small)";
     }
 
     if (data[0] == 0x4D && data[1] == 0x5A)

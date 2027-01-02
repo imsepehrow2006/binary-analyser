@@ -2,19 +2,26 @@
 #include <stdlib.h>
 #include "dump.h"
 #include "filetype.h"
+#include "json.h"
 #include "pe.h"
+#include <string.h>
 
 int main(int argc, char *argv[])
 {
-    if (argc != 2)
+    const char *filename = argv[1];
+    int json = 0;
+
+    if (argc == 3 && strcmp(argv[1], "--json") == 0)
+    {
+        json = 1;
+        filename = argv[2];
+    }
+
+    else if (argc != 2)
     {
         fprintf(stderr, "Usage: %s <filename>\n", argv[0]);
         return 1;
     }
-
-    const char *filename = argv[1];
-
-    printf("Filename: %s\n", filename);
 
     // "rb" not "r" because text mode on Windows mangles 0D 0A and can stop at 0x1A
     FILE *pFile = fopen(filename, "rb");
@@ -60,6 +67,13 @@ int main(int argc, char *argv[])
 
     // bytes are in memory now no need for handling any more.
     fclose(pFile);
+    if (json == 1)
+    {
+        print_json(data, filesize);
+        free(data);
+        return 0;
+    }
+    printf("Filename: %s\n", filename);
     printf("Size of the file: %ld bytes\n", filesize);
 
     const char *filetype = identify_type(data, filesize);

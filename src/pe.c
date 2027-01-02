@@ -245,7 +245,7 @@ static void print_function(const unsigned char *data, long filesize, long pe_off
         uint32_t value = read_uint32(data, spot);
         uint32_t top = read_uint32(data, spot + step - 4);
 
-        // If this switch is on than the function has number but no name
+        // If this switch is on then the function has number but no name
         if (top & 0x80000000)
         {
             printf("    Ordinal: %u\n", value & 0xFFFF);
@@ -265,7 +265,7 @@ static void print_function(const unsigned char *data, long filesize, long pe_off
         }
 
         printf("    ");
-        
+
         // every function name has 2 extra bytes in front of them so it will skip them.
         print_string(data, filesize, name_offset + 2);
         printf("\n");
